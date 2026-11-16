@@ -28,15 +28,18 @@ class EnvironmentTests(unittest.TestCase):
         (self.source / 'LICENSE').write_text('Fixture license\n')
         (self.source / 'fixture.h').write_text('int fixture(void);\n')
         (self.source / 'fixture.c').write_text('int fixture(void) { return 42; }\n')
+        (self.source / 'fixture.pc').write_text('prefix=${pcfiledir}/../..\nName: fixture\nVersion: 1.0\n')
         (self.source / 'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.21)
 project(Fixture C)
 add_library(fixture STATIC fixture.c)
 install(TARGETS fixture ARCHIVE DESTINATION lib)
 install(FILES fixture.h DESTINATION include)
+install(FILES fixture.pc DESTINATION lib/pkgconfig)
 ''')
         self.recipe = Dependency(name='fixture', version='', url='', sha256='',
                                  license='MIT', license_files=('LICENSE',), root='', kind='cmake',
-                                 artifacts=('include/fixture.h', 'lib/libfixture.a'))
+                                 artifacts=('include/fixture.h', 'lib/libfixture.a',
+                                            'lib/pkgconfig/fixture.pc'))
         spec = {'provider': 'github', 'repo': 'example/fixture', 'artifact': 'archive'}
         record = {'requested': 'latest', 'version': '1.0', 'revision': 'a' * 40,
                   'tag': 'v1.0', 'url': 'https://example.invalid/fixture.tar.gz',
@@ -188,6 +191,44 @@ forgedeps_environment(FILE "{self.lock.as_posix()}" PROJECT_CONFIG "{config.as_p
         self.assertEqual(first_nested.returncode, 0, first_nested.stdout + first_nested.stderr)
         self.assertEqual(read_environment(nested / 'forgedeps-environment.json'), selected)
         self.assertEqual(manifests, {path: path.read_bytes() for path in manifests})
+
+    def test_use_environment_puts_recipe_pkgconfig_before_ambient_toolchain(self):
+        # pkg-config searches $ENV{PKG_CONFIG_PATH} before the directories
+        # derived from CMAKE_PREFIX_PATH, so a host toolchain entry there
+        # would otherwise outrank the selected recipe graph and a stock
+        # .pc file would win (Mira linked the toolchain nghttp2 1.68.1
+        # instead of the recipe 1.70.0-mira.1 exactly this way).
+        config = ProjectConfig(name='pkgconfig-consumer', recipes=(self.recipe,))
+        selected = build_environment(self.lock, config=config, **self.kwargs)
+        prefix = selected.prefixes[0]
+        pkgconfig = prefix / 'lib' / 'pkgconfig'
+        self.assertTrue((pkgconfig / 'fixture.pc').is_file())
+        toolchain = self.root / 'host-toolchain'
+        toolchain_pkgconfig = toolchain / 'lib' / 'pkgconfig'
+        toolchain_pkgconfig.mkdir(parents=True)
+        (toolchain_pkgconfig / 'fixture.pc').write_text(
+            'prefix=${pcfiledir}/../..\nName: fixture\nVersion: 9.9\n')
+        receipt = self.root / 'pkgconfig.json'
+        write_environment(receipt, selected)
+        consumer = self.root / 'pkgconfig-consumer'
+        consumer.mkdir()
+        module = Path(__file__).resolve().parents[1] / 'forgedeps/cmake/ForgeDeps.cmake'
+        (consumer / 'CMakeLists.txt').write_text(f'''cmake_minimum_required(VERSION 3.21)
+project(PkgconfigOrder C)
+include("{module.as_posix()}")
+forgedeps_use_environment(FILE "{receipt.as_posix()}")
+file(WRITE "${{CMAKE_CURRENT_BINARY_DIR}}/pkgconfig-path.txt" "$ENV{{PKG_CONFIG_PATH}}")
+''')
+        environment = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+                           PKG_CONFIG_PATH=str(toolchain_pkgconfig))
+        with selected.lease():
+            result = subprocess.run(['cmake', '-S', str(consumer), '-B', str(consumer / 'build'),
+                                     f'-DForgeDeps_PYTHON_EXECUTABLE={sys.executable}'],
+                                    env=environment, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        entries = (consumer / 'build' / 'pkgconfig-path.txt').read_text().split(os.pathsep)
+        self.assertEqual(entries[0], str(pkgconfig))
+        self.assertIn(str(toolchain_pkgconfig), entries[1:])
 
 
 if __name__ == '__main__':

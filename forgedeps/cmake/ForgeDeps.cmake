@@ -57,6 +57,34 @@ function(forgedeps_use_environment)
     set(_search ${_prefixes} ${CMAKE_PREFIX_PATH})
     list(REMOVE_DUPLICATES _search)
     set(CMAKE_PREFIX_PATH "${_search}" PARENT_SCOPE)
+    # pkg-config searches $ENV{PKG_CONFIG_PATH} before the directories
+    # derived from CMAKE_PREFIX_PATH, so an ambient toolchain entry there
+    # would outrank every recipe prefix and a stock .pc file would win
+    # over the selected graph. Put the recipe pkgconfig directories
+    # first so the selected graph wins on the pkg-config channel too.
+    set(_pkgconfig_dirs)
+    foreach(_prefix IN LISTS _prefixes)
+        foreach(_subdir lib/pkgconfig share/pkgconfig)
+            if(EXISTS "${_prefix}/${_subdir}")
+                list(APPEND _pkgconfig_dirs "${_prefix}/${_subdir}")
+            endif()
+        endforeach()
+    endforeach()
+    if(_pkgconfig_dirs)
+        set(_pkgconfig_old "$ENV{PKG_CONFIG_PATH}")
+        if(NOT _pkgconfig_old STREQUAL "")
+            file(TO_CMAKE_PATH "${_pkgconfig_old}" _pkgconfig_old)
+            list(APPEND _pkgconfig_dirs ${_pkgconfig_old})
+        endif()
+        list(REMOVE_DUPLICATES _pkgconfig_dirs)
+        # TO_NATIVE_PATH converts directory separators but not the list
+        # separator; pkg-config needs the native one (':' on UNIX).
+        file(TO_NATIVE_PATH "${_pkgconfig_dirs}" _pkgconfig_native)
+        if(CMAKE_HOST_UNIX)
+            string(REPLACE ";" ":" _pkgconfig_native "${_pkgconfig_native}")
+        endif()
+        set(ENV{PKG_CONFIG_PATH} "${_pkgconfig_native}")
+    endif()
     set(FORGEDEPS_ENVIRONMENT "${_file}" PARENT_SCOPE)
     foreach(_output OUTPUT_PREFIXES PREFIXES)
         if(DEP_${_output})
