@@ -313,7 +313,8 @@ def build_environment(file: Path, *, config: deps.ProjectConfig, home=None,
             options={'cmake_options': options}, environment={} if dep.header_only else build_env,
             requires=tuple(artifacts[name] for name in dep.requires),
             header_only=dep.header_only, configuration='Headers' if dep.header_only else configuration,
-            jobs=jobs or min(os.cpu_count() or 1, 8), expected_source_content=expected_source)
+            jobs=jobs or min(os.cpu_count() or 1, 8), expected_source_content=expected_source,
+            offline=offline)
         if _verify is not None:
             from .store import verify_request
             artifacts[dep.name] = verify_request(request, expected[dep.name], home=root)

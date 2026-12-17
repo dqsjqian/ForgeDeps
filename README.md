@@ -1,8 +1,8 @@
-# ForgeDeps
+<h1 align="center"><img src="images/readme-hero.svg" width="100%" alt="ForgeDeps · Build once. Reuse verified artifacts."></h1>
 
-ForgeDeps builds externally supplied C/C++ dependency recipes into a shared local
-workspace. Independent projects can reuse the same verified installation when
-the source, recipe, target toolchain, build options and dependencies agree.
+<p align="center"><strong>Build dependencies in a shared workspace. Reuse a verified installation when all build inputs match.</strong><br>当源码、配方、工具链和选项一致时，多个工程可以共用同一份已验证的依赖产物。</p>
+
+[Install](#guide-install)　·　[Project policy](#guide-project-policy)　·　[Reuse rules](#guide-reuse-rules)　·　[Verify](#guide-verify)
 
 The core contains generic source adapters, a CMake runner, a recipe protocol,
 artifact verification and process locks. It contains **no third-party sources
@@ -10,16 +10,29 @@ or library-specific build recipes**. A project can supply its own recipes or
 opt into a separate package such as [ForgeRecipes](https://github.com/dqsjqian/ForgeRecipes).
 There is no dependency from the core package to that catalog.
 
+<a id="guide-install"></a>
+
 ## Install and choose a workspace
 
-Python 3.14+ and a C/C++ compiler are required. Install a release by tag and
-register one shared workspace per user:
+Start with Python 3.14+, CMake 3.21+ and a C/C++ compiler. From this checkout,
+install the working tree into a virtual environment and run the C++ example:
 
 ```sh
-python -m pip install "git+https://github.com/dqsjqian/ForgeDeps.git@v0.4.5"
-forgedeps init /path/to/ForgeDeps
-forgedeps home
+python3.14 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+export FORGEDEPS_HOME="$PWD/build/forge-home"
+mkdir -p "$FORGEDEPS_HOME"
+python -m forgedeps home
+cmake -S examples/hello-json -B build/hello-json -DPython3_EXECUTABLE="$(python -c 'import sys; print(sys.executable)')"
+cmake --build build/hello-json --config Release
+ctest --test-dir build/hello-json -C Release --output-on-failure
 ```
+
+The first configure downloads the locked JSON archive into the example's
+build directory. Reconfigure with `-DEXAMPLE_OFFLINE=ON` to reuse it. For a
+shared installation, run `python -m forgedeps init <workspace>` once without
+`FORGEDEPS_HOME`. Check the selected workspace with `python -m forgedeps home`.
 
 ### Bootstrapping a project from a fresh clone
 
@@ -37,7 +50,15 @@ importing ForgeDeps. On the first run it:
 4. re-runs the original command with that environment.
 
 A missing compiler is reported with the platform's install command instead of
-being installed. `FORGEDEPS_BOOTSTRAP=0` turns the whole step off.
+being installed. `FORGEDEPS_BOOTSTRAP=0` turns the whole step off. With the
+bootstrap from this checkout, `--offline` rejects missing tools or pins instead
+of running pip. Update any vendored bootstrap file to get this behavior.
+
+For a fully prepared build, `FORGEDEPS_OFFLINE=1` also applies to nested
+ForgeDeps CLI calls. Shared recipes inherit the selected workspace and the
+running Python interpreter; there is no need to export `PYTHONPATH` for an
+installed wheel. This policy covers ForgeDeps, not arbitrary network access
+by third-party build scripts.
 
 When running from a ForgeDeps source checkout, its repository root is the default
 workspace. An installed wheel has no repository root: use `init` once or set
@@ -73,6 +94,8 @@ ABI details; directory names do not contain build fingerprints. Each library
 and target label has **one current installation**, not a growing version tree.
 A verified header-only recipe can use the `headers` slot.
 
+<a id="guide-project-policy"></a>
+
 ## Inject a project policy
 
 A configuration module exports `CONFIG` or `make_config()`:
@@ -98,6 +121,10 @@ forgedeps environment --file dependencies.json --project-config recipes.py \
   --output build/dependencies.json --build-config Release
 forgedeps run --environment build/dependencies.json -- python scripts/build.py
 ```
+
+`run` passes the child a temporary snapshot of the leased dependency graph.
+Changing the original receipt cannot extend a running build's dependency set.
+A nested `run` can select a subset, never an unrelated installation.
 
 `environment` returns a list of prefixes and generation references. Consumers
 use those prefixes with `find_package`, `find_library` or their build system's
@@ -132,6 +159,8 @@ with selected.lease():
     # Configure, build, test and package using selected.prefixes.
     pass
 ```
+
+<a id="guide-reuse-rules"></a>
 
 ## Reuse and replacement rules
 
@@ -196,6 +225,8 @@ Versions only change through explicit resolution/update. Explicit downstream
 and prerelease tags are supported; automatic `latest` chooses stable upstream
 releases. See [dependency maintenance](docs/DEPENDENCY-MAINTENANCE.md) for the
 focused-fork policy and release verification.
+
+<a id="guide-verify"></a>
 
 ## Verification
 

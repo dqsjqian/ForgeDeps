@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 project(hello_json LANGUAGES CXX)
 
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+if(NOT Python3_EXECUTABLE AND NOT "$ENV{FORGEDEPS_PYTHON_EXECUTABLE}" STREQUAL "")
+    set(Python3_EXECUTABLE "$ENV{FORGEDEPS_PYTHON_EXECUTABLE}")
+endif()
+find_package(Python3 3.14 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" -m forgedeps cmake-dir
     RESULT_VARIABLE result OUTPUT_VARIABLE modules ERROR_VARIABLE error
     OUTPUT_STRIP_TRAILING_WHITESPACE)

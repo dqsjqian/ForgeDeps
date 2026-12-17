@@ -507,7 +507,21 @@ class HomeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch("forgedeps.home.registry_path", return_value=Path(temporary) / "missing"), \
                 mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_home(), Path(__file__).resolve().parents[1])
+            checkout = Path(__file__).resolve().parents[1]
+            with mock.patch('forgedeps.home.__file__', str(checkout / 'forgedeps/home.py')):
+                self.assertEqual(resolve_home(), checkout)
+
+    def test_installed_package_never_uses_site_packages_or_cwd_as_home(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch('forgedeps.home.registry_path', return_value=Path(temporary) / 'missing'), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            module = Path(temporary) / 'site-packages/forgedeps/home.py'
+            module.parent.mkdir(parents=True)
+            module.touch()
+            (module.parent / '__init__.py').touch()
+            with mock.patch('forgedeps.home.__file__', str(module)):
+                with self.assertRaisesRegex(ValueError, 'No ForgeDeps workspace'):
+                    resolve_home()
 
 
 if __name__ == "__main__":

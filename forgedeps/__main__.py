@@ -66,7 +66,7 @@ def versions(values: list[str], *, allow_empty=False) -> dict[str, str]:
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__)
-    root.add_argument("--version", action="version", version="forgedeps 0.4.13")
+    root.add_argument("--version", action="version", version="forgedeps 0.4.14")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("cmake-dir", help="print the installed CMake module directory")
     commands.add_parser("home", help="print the shared workspace directory")
@@ -235,6 +235,8 @@ def dispatch(args):
 
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
+    if hasattr(args, "offline") and os.environ.get("FORGEDEPS_OFFLINE", "") not in ("", "0"):
+        args.offline = True
     if args.command == "cmake-dir":
         print(Path(__file__).resolve().parent / "cmake")
         return 0
@@ -244,13 +246,11 @@ def main(argv=None) -> int:
             print(resolve_home())
             return 0
         if args.command == "run":
-            from .environments import read_environment
+            from .build_kit.session import leased_environment
             command = args.argv[1:] if args.argv and args.argv[0] == "--" else args.argv
             if not command:
                 raise ValueError("run requires a command after --")
-            environment = read_environment(args.environment)
-            process_env = dict(os.environ, FORGEDEPS_ENVIRONMENT=str(args.environment.resolve()))
-            with environment.lease():
+            with leased_environment([args.environment]) as process_env:
                 return subprocess.run(command, env=process_env).returncode
         # Keep stdout machine-readable even when builds and downloaders log.
         with diagnostic_output():

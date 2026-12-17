@@ -10,6 +10,8 @@ import sys
 import threading
 from typing import Callable, Mapping, Sequence
 
+from .process_environment import merge_environments
+
 
 def artifact_present(prefix: Path, artifact: str) -> bool:
     """Accept the equivalent static-library spelling on Windows toolchains."""
@@ -81,9 +83,7 @@ class BuildContext:
         command = [str(item) for item in argv]
         if not command:
             raise ValueError("Recipe command cannot be empty")
-        environment = dict(self.environment)
-        if env:
-            environment.update(env)
+        environment = merge_environments(self.environment, env)
         if "stdout" in kwargs or "stderr" in kwargs:
             raise ValueError("BuildContext.run uses capture_output instead of stdout/stderr overrides")
         line = "+ " + (subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)) + "\n"
@@ -159,6 +159,8 @@ class BuildRequest:
     # Optional identity captured while selecting a managed source. This guards
     # replacement between source selection and the store's own snapshot.
     expected_source_content: str | None = None
+    # Execution policy, not part of the artifact identity.
+    offline: bool = False
 
 
 @dataclass(frozen=True)

@@ -48,6 +48,10 @@ class CliTests(unittest.TestCase):
         arguments = ("fetch-file", "--name", "fixture", "--url", header.as_uri(),
                      "--sha256", hashlib.sha256(header.read_bytes()).hexdigest(),
                      "--cache", self.root / "cache", "--as", "fixture/header.h")
+        self.env['FORGEDEPS_OFFLINE'] = '1'
+        missing = self.run_cli(*arguments, success=False)
+        self.assertIn('offline', missing.stderr.lower())
+        self.env['FORGEDEPS_OFFLINE'] = '0'
         first = json.loads(self.run_cli(*arguments).stdout)
         self.assertEqual(Path(first["file"]).read_bytes(), header.read_bytes())
         header.unlink()
@@ -123,7 +127,7 @@ CONFIG = ProjectConfig(name="external-fixture", recipes=(Dependency(
     def test_cmake_module_and_command_version_are_available(self):
         directory = Path(self.run_cli("cmake-dir").stdout.strip())
         self.assertTrue((directory / "ForgeDeps.cmake").is_file())
-        self.assertEqual(self.run_cli("--version").stdout.strip(), "forgedeps 0.4.13")
+        self.assertEqual(self.run_cli("--version").stdout.strip(), "forgedeps 0.4.14")
 
 
 if __name__ == "__main__":

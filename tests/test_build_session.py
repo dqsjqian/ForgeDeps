@@ -2,6 +2,8 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -69,6 +71,35 @@ class SessionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside the parent build lease"):
                 assert_parent_covers_environment(Environment((other,)), environment)
             assert_parent_covers_environment(Environment((self.artifact,)), environment)
+
+    def test_cli_run_snapshots_the_receipt_and_propagates_exit_status(self):
+        script = '''import json, os, sys
+from pathlib import Path
+original = Path(sys.argv[1])
+snapshot = Path(os.environ['FORGEDEPS_ENVIRONMENT'])
+assert snapshot != original and snapshot.read_bytes() != b''
+assert json.loads(os.environ['FORGEDEPS_ENVIRONMENTS']) == [str(snapshot)]
+original.write_text('{}')
+assert json.loads(snapshot.read_text())['refs'][0]['name'] == 'fixture'
+sys.exit(17)
+'''
+        result = subprocess.run([sys.executable, '-m', 'forgedeps', 'run', '--environment',
+                                 str(self.receipt), '--', sys.executable, '-c', script, str(self.receipt)],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertEqual(list((self.home / 'tmp').glob('lease-*')), [])
+
+    def test_cli_run_rejects_receipts_outside_the_parent_before_starting_child(self):
+        other = build_package(replace(self.request, name='other'), home=self.home)
+        parent = self.root / 'parent.json'
+        write_environment(parent, Environment((other,)))
+        with leased_environment([parent]) as env:
+            result = subprocess.run([sys.executable, '-m', 'forgedeps', 'run', '--environment',
+                                     str(self.receipt), '--', sys.executable, '-c', 'print(123)'],
+                                    env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('outside the parent build lease', result.stderr)
+        self.assertEqual(result.stdout, '')
 
     def test_explicit_shared_prefix_is_leased_without_generated_receipt(self):
         self.receipt.unlink()

@@ -71,6 +71,69 @@ class BootstrapContractTests(unittest.TestCase):
         self.assertNotEqual(first, bootstrap.tools_environment(home, "forgedeps @ x@v0.4.5\n"))
         self.assertEqual(first.parent, home / "tools")
 
+    def test_conflicting_normalized_pins_fail_before_install(self):
+        with tempfile.TemporaryDirectory() as td:
+            requirements = Path(td) / 'requirements.txt'
+            requirements.write_text('Forge_Recipes==0.1.10\nforge-recipes==0.1.11\n')
+            with self.assertRaisesRegex(bootstrap.BootstrapError, 'forge-recipes'):
+                bootstrap.pinned_versions(requirements)
+
+    def test_missing_tool_install_uses_the_environment_lock(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / 'tools'
+            python = bootstrap.environment_python(root)
+            python.parent.mkdir(parents=True)
+            python.touch()
+            lock = root.with_name(root.name + '.lock')
+            def check_lock(command, purpose):
+                self.assertTrue(lock.is_dir())
+                self.assertIn('ninja', command)
+            with patch.dict(bootstrap.os.environ), patch.object(bootstrap.shutil, 'which', return_value=None), \
+                    patch.object(bootstrap, '_run', side_effect=check_lock) as install:
+                bootstrap._add_missing_tools(root, ('ninja',))
+                install.assert_called_once()
+                self.assertFalse(lock.exists())
+
+    def test_offline_bootstrap_does_not_install_missing_packages(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            requirements = Path(td) / 'requirements.txt'
+            requirements.write_text('forgedeps==0.0.0\n')
+            with patch.dict(bootstrap.os.environ, FORGEDEPS_HOME=td, FORGEDEPS_OFFLINE='1',
+                            FORGEDEPS_BOOTSTRAP='1', FORGEDEPS_BOOTSTRAPPED=''), \
+                    patch.object(bootstrap, 'compiler_hint', return_value=None), \
+                    patch.object(bootstrap, '_create_environment', side_effect=AssertionError('unexpected install')):
+                with self.assertRaisesRegex(bootstrap.BootstrapError, 'offline'):
+                    bootstrap.ensure(requirements)
+
+    def test_prepare_preserves_tools_already_in_use(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / 'tools'
+            python = bootstrap.environment_python(root)
+            python.parent.mkdir(parents=True)
+            python.touch()
+            tool = python.parent / 'existing-tool'
+            tool.write_text('ready')
+            with patch.object(bootstrap, '_run'), patch.object(bootstrap.shutil, 'which', return_value='git'), \
+                    patch.object(bootstrap, '_create_environment', side_effect=AssertionError('unexpected replacement')):
+                bootstrap._prepare(root, Path(td) / 'pins', {'fixture': '1'})
+                self.assertEqual(tool.read_text(), 'ready')
+
+    def test_offline_flag_blocks_missing_tool_install(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            requirements = Path(td) / 'requirements.txt'
+            requirements.write_text('forgedeps==0.4.0\n')
+            with patch.dict(bootstrap.os.environ, FORGEDEPS_HOME=td, FORGEDEPS_OFFLINE='0', FORGEDEPS_BOOTSTRAP='1'), \
+                    patch.object(bootstrap, 'satisfied', return_value=True), \
+                    patch.object(bootstrap, 'compiler_hint', return_value=None), \
+                    patch.object(bootstrap.shutil, 'which', return_value=None), \
+                    patch.object(bootstrap, '_create_environment', side_effect=AssertionError('unexpected install')):
+                with self.assertRaisesRegex(bootstrap.BootstrapError, 'offline'):
+                    bootstrap.ensure(requirements, argv=['build.py', '--offline'])
+
     def test_disabled_bootstrap_is_a_no_op(self):
         with tempfile.TemporaryDirectory() as temporary:
             missing = Path(temporary) / "absent.txt"

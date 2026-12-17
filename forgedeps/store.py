@@ -12,6 +12,7 @@ import inspect
 import json
 import ntpath
 import os
+import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import shutil
@@ -518,7 +519,12 @@ def build_package(request: BuildRequest, *, home: Path | None = None, force: boo
                 replaced = True
             prefix.mkdir()
             started = True
-            process_env = merge_environments(os.environ, environment)
+            # Nested builds must consume the same workspace and interpreter, not
+            # rediscover an unrelated installation from PATH or the registry.
+            session = {"FORGEDEPS_HOME": str(root), "FORGEDEPS_PYTHON_EXECUTABLE": sys.executable}
+            if request.offline:
+                session["FORGEDEPS_OFFLINE"] = "1"
+            process_env = merge_environments(os.environ, environment, session)
             dependencies = transaction / "requires-environment.json"
             dependencies.write_text(json.dumps({"schema": SCHEMA, **Environment(requires).to_dict()}),
                                     encoding="utf-8")

@@ -100,6 +100,24 @@ add_test(NAME actual-shared-library COMMAND consumer)
             with first.lease():
                 pass
 
+    def test_nested_process_inherits_workspace_interpreter_and_offline_policy(self):
+        from unittest.mock import patch
+        config = ProjectConfig(name='nested', recipes=(self.recipe,))
+        script = self.source / 'CMakeLists.txt'
+        with script.open('a', encoding='utf-8') as out:
+            out.write('''
+file(WRITE "${CMAKE_BINARY_DIR}/selection.txt"
+    "$ENV{FORGEDEPS_HOME}\\n$ENV{FORGEDEPS_PYTHON_EXECUTABLE}\\n$ENV{FORGEDEPS_OFFLINE}\\n")
+install(FILES "${CMAKE_BINARY_DIR}/selection.txt" DESTINATION share)
+''')
+        with patch.dict(os.environ, FORGEDEPS_HOME=str(self.root / 'other'),
+                        FORGEDEPS_PYTHON_EXECUTABLE='wrong-python', FORGEDEPS_OFFLINE='0'):
+            selected = build_environment(self.lock, config=config, offline=True, **self.kwargs)
+            values = (selected.prefixes[0] / 'share/selection.txt').read_text().splitlines()
+            self.assertEqual(values, [str(self.home), sys.executable, '1'])
+            self.assertEqual(os.environ['FORGEDEPS_PYTHON_EXECUTABLE'], 'wrong-python')
+            self.assertEqual(selected, build_environment(self.lock, config=config, **self.kwargs))
+
     def test_cycles_fail_before_source_or_toolchain_work(self):
         cyclic = replace(self.recipe, requires=('fixture',))
         with self.assertRaisesRegex(ValueError, 'Cyclic'):
@@ -203,7 +221,7 @@ forgedeps_environment(FILE "{self.lock.as_posix()}" PROJECT_CONFIG "{config.as_p
         prefix = selected.prefixes[0]
         pkgconfig = prefix / 'lib' / 'pkgconfig'
         self.assertTrue((pkgconfig / 'fixture.pc').is_file())
-        toolchain = self.root / 'host-toolchain'
+        toolchain = self.root / 'host toolchain'
         toolchain_pkgconfig = toolchain / 'lib' / 'pkgconfig'
         toolchain_pkgconfig.mkdir(parents=True)
         (toolchain_pkgconfig / 'fixture.pc').write_text(
@@ -220,10 +238,11 @@ forgedeps_use_environment(FILE "{receipt.as_posix()}")
 file(WRITE "${{CMAKE_CURRENT_BINARY_DIR}}/pkgconfig-path.txt" "$ENV{{PKG_CONFIG_PATH}}")
 ''')
         environment = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+                           FORGEDEPS_PYTHON_EXECUTABLE=sys.executable,
                            PKG_CONFIG_PATH=str(toolchain_pkgconfig))
         with selected.lease():
             result = subprocess.run(['cmake', '-S', str(consumer), '-B', str(consumer / 'build'),
-                                     f'-DForgeDeps_PYTHON_EXECUTABLE={sys.executable}'],
+                                     '-DPython3_EXECUTABLE=missing-python'],
                                     env=environment, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         entries = (consumer / 'build' / 'pkgconfig-path.txt').read_text().split(os.pathsep)

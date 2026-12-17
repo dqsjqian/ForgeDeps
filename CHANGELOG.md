@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.14 — 2026-12-17
+
+- Keep the chosen interpreter, workspace and offline policy in nested builds.
+  Prefer recipe pkg-config directories, including paths containing spaces.
+- Serialize bootstrap tool installation, preserve tools already in use, reject
+  conflicting pins and report missing offline prerequisites without running pip.
+- Pass a snapshot to `forgedeps run` and reject nested selections outside the
+  parent lease. Keep the child command's exit status.
+- Refresh any vendored `forgedeps_bootstrap.py` from this release when upgrading.
+
 ## 0.4.13 — 2026-11-02
 
 - Canonicalize probed CMake settings before recipe execution and fingerprinting,
