@@ -210,6 +210,39 @@ forgedeps_environment(FILE "{self.lock.as_posix()}" PROJECT_CONFIG "{config.as_p
         self.assertEqual(read_environment(nested / 'forgedeps-environment.json'), selected)
         self.assertEqual(manifests, {path: path.read_bytes() for path in manifests})
 
+    def test_two_configures_in_one_cmake_process_reuse_the_same_generation(self):
+        parent = self.root / 'nested-project'
+        parent.mkdir()
+        policy = parent / 'recipes.py'
+        policy.write_text('from forgedeps import Dependency, ProjectConfig\n'
+                          f'CONFIG = ProjectConfig(name="nested", recipes=({self.recipe!r},))\n')
+        module = Path(__file__).resolve().parents[1] / 'forgedeps/cmake/ForgeDeps.cmake'
+        (parent / 'CMakeLists.txt').write_text(f'''cmake_minimum_required(VERSION 3.21)
+project(Nested C CXX)
+include("{module.as_posix()}")
+foreach(name outer inner)
+    forgedeps_environment(FILE "{self.lock.as_posix()}" PROJECT_CONFIG "{policy.as_posix()}"
+        HOME "{self.home.as_posix()}" SOURCE_OVERRIDES "fixture={self.source.as_posix()}"
+        OUTPUT "${{CMAKE_BINARY_DIR}}/${{name}}.json")
+endforeach()
+file(WRITE "${{CMAKE_BINARY_DIR}}/paths.txt" "$ENV{{PKG_CONFIG_PATH}}")
+''')
+        build = parent / 'build'
+        env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
+        command = ['cmake', '-S', str(parent), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release',
+                   f'-DForgeDeps_PYTHON_EXECUTABLE={sys.executable}']
+        previous = None
+        for folder in ('host one', 'host two'):
+            env['PKG_CONFIG_PATH'] = str(self.root / folder)
+            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=90)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            outer = read_environment(build / 'outer.json')
+            self.assertEqual(outer, read_environment(build / 'inner.json'))
+            self.assertNotEqual(previous, outer)
+            previous = outer
+            self.assertEqual((build / 'paths.txt').read_text().split(os.pathsep),
+                             [str(outer.prefixes[0] / 'lib/pkgconfig'), env['PKG_CONFIG_PATH']])
+
     def test_use_environment_puts_recipe_pkgconfig_before_ambient_toolchain(self):
         # pkg-config searches $ENV{PKG_CONFIG_PATH} before the directories
         # derived from CMAKE_PREFIX_PATH, so a host toolchain entry there

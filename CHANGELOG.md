@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.15 — 2026-12-17
+
+- Keep pkg-config paths added for consumers out of subsequent recipe probes
+  in the same CMake process. Nested TLS builds now reuse the parent OpenSSL
+  generation while changes to the caller's search path still invalidate it.
+
 ## 0.4.14 — 2026-12-17
 
 - Keep the chosen interpreter, workspace and offline policy in nested builds.
