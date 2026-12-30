@@ -177,7 +177,8 @@ add_test(NAME runs COMMAND consumer)
             self.consume("recipe", config=self.config(revision="2"), packages="require")
 
     def test_source_build_is_the_fallback_and_is_shared_in_turn(self):
-        flags = (*DEPLOYMENT, "-DCMAKE_CXX_FLAGS=-DCUSTOM_ABI=1")
+        # Appended to the defaults: replacing them would also drop MSVC's /EHsc.
+        flags = (*DEPLOYMENT, "-DCMAKE_CXX_FLAGS_INIT=-DCUSTOM_ABI=1")
         _, environment, report = self.consume("fallback", source_overrides=self.sources, cmake_options=flags)
         self.assertEqual(report["base"]["origin"], "package")
         self.assertEqual(report["widget"]["origin"], "source")
