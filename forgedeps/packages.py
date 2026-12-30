@@ -181,6 +181,10 @@ def describe_target(target: Mapping) -> dict:
     # An undefined macro is stringified as its own name.
     number = lambda key: first.get(key, "") if first.get(key, "")[:1].isdigit() else ""
     configuration = target["configuration"].upper()
+    runtime = ""
+    if number("msvc"):
+        # An unset MSVC_RUNTIME_LIBRARY and its spelled-out default are one ABI.
+        runtime = ("dll" if number("msvc_dll_runtime") else "static") + ("-debug" if number("debug") else "")
     if number("msvc"):
         library = {"name": "msvc", "abi": number("msvc"), "version": number("msvc_stl")}
     elif number("libcpp"):
@@ -194,7 +198,7 @@ def describe_target(target: Mapping) -> dict:
         "compiler": {"id": target["cxx"]["id"], "version": target["cxx"]["version"]},
         "msvc": number("msvc"),
         "crt": first.get("crt", ""),
-        "runtime": target["abi"].get("msvc_runtime", ""),
+        "runtime": runtime,
         "iterator_debug": number("iterator_debug"),
         "exceptions": bool(number("exceptions") or number("msvc_exceptions")),
         "rtti": bool(number("rtti") or number("msvc_rtti")),

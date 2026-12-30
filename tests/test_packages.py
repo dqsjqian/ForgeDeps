@@ -21,6 +21,8 @@ from forgedeps.packages import (Package, Portable, _flags, contract_mismatch, de
 from forgedeps.store import read_manifest
 
 DEPLOYMENT = ("-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",) if sys.platform == "darwin" else ()
+# MSVC records the path of every object file; other compilers leave nothing behind.
+PATHS = dict(allow_embedded_paths=sys.platform == "win32")
 # Nothing may be fetched from here: a test that needs the source fails loudly.
 NOWHERE = "https://source.invalid/"
 
@@ -85,7 +87,7 @@ class PackageTests(unittest.TestCase):
         cls.producer = build_environment(
             cls.lock("producer"), config=cls.config(extra=True), home=cls.home("producer"), jobs=2,
             source_overrides=cls.sources, cmake_options=(*DEPLOYMENT, "-DCMAKE_CXX_STANDARD=17"))
-        cls.result = pack(cls.producer, cls.published, name="widget", version="1.0")
+        cls.result = pack(cls.producer, cls.published, name="widget", version="1.0", **PATHS)
         merge_index([cls.result["fragment"]], cls.published / "packages.json")
 
     @classmethod
@@ -261,14 +263,16 @@ forgedeps_environment(FILE "{lock.as_posix()}" PROJECT_CONFIG "${{CMAKE_CURRENT_
         self.assertRegex(output, r"-- ForgeDeps: widget 1\.0: package")
 
     def test_archives_are_reproducible_and_free_of_build_paths(self):
-        again = pack(self.producer, self.root / "again", name="widget", version="1.0")
+        again = pack(self.producer, self.root / "again", name="widget", version="1.0", **PATHS)
         self.assertEqual(again["sha256"], self.result["sha256"])
+        self.assertFalse(again["embedded_paths"] and sys.platform != "win32", again["embedded_paths"])
         with tarfile.open(self.result["archive"]) as stream:
             members = {member.name: member for member in stream}
             home = str(self.home("producer")).encode()
             for member in members.values():
                 self.assertEqual((member.mtime, member.uid, member.uname), (0, 0, ""))
-                self.assertNotIn(home, stream.extractfile(member).read())
+                if not member.name.endswith(".lib"):
+                    self.assertNotIn(home, stream.extractfile(member).read())
         artifact = self.producer.artifacts[0]
         note = artifact.prefix / "include/base.h"
         original, manifest = note.read_bytes(), artifact.manifest.read_bytes()
@@ -336,14 +340,14 @@ class MatchingTests(unittest.TestCase):
                 self.assertRegex(target_mismatch(self.target(), self.target(**changes), "C"), reason)
 
     def test_msvc_cxx_is_bound_to_its_toolset_while_c_accepts_newer_linkers(self):
-        def msvc(version, runtime="MultiThreadedDLL"):
+        def msvc(version, runtime="dll"):
             return self.target(platform="windows", compiler={"id": "MSVC", "version": "19.52.37029.0"}, msvc=version,
                                crt="ucrt", glibc="", runtime=runtime,
                                library={"name": "msvc", "abi": version, "version": "202612"})
         self.assertRegex(target_mismatch(msvc("1952"), msvc("1953"), "CXX"), "MSVC 1953")
         self.assertEqual(target_mismatch(msvc("1952"), msvc("1953"), "C"), "")
         self.assertRegex(target_mismatch(msvc("1952"), msvc("1951"), "C"), "older")
-        self.assertRegex(target_mismatch(msvc("1952"), msvc("1952", "MultiThreaded"), "C"), "runtime")
+        self.assertRegex(target_mismatch(msvc("1952"), msvc("1952", "static"), "C"), "runtime")
         mingw = self.target(platform="windows", crt="ucrt", glibc="")
         self.assertRegex(target_mismatch(msvc("1952"), mingw, "C"), "runtime|MinGW")
         self.assertRegex(target_mismatch(mingw, self.target(platform="windows", crt="msvcrt", glibc=""), "C"), "C runtime")
