@@ -161,6 +161,11 @@ def _cmake_build(ctx):
                 '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF',
                 '-DCMAKE_DEBUG_POSTFIX=',
                 *options]
+    if 'MSVC' in {settings.get(f'CMAKE_{language}_{kind}_ID')
+                  for language in ('C', 'CXX') for kind in ('COMPILER', 'SIMULATE')}:
+        # The probed flags leave the runtime to CMAKE_MSVC_RUNTIME_LIBRARY. Projects
+        # written for CMake 3.14 or older ignore it and would silently use /MT.
+        command.append('-DCMAKE_POLICY_DEFAULT_CMP0091=NEW')
     # Pin the configuration that was actually probed. In particular, normal
     # variables set by toolchain files and environment-initialized flags are
     # not necessarily cache entries that a later project can reconstruct.

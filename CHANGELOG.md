@@ -17,6 +17,8 @@
 - Name source files after their library in assertions and debug data, instead of the
   random transaction directory of the build. Give Apple archives stable timestamps.
 - Record the MinGW C runtime (UCRT or msvcrt) in the target identity.
+- Apply the selected MSVC runtime to projects that ask for CMake 3.14 or older, such
+  as nghttp2. They ignored it, used `/MT` and mixed two C runtimes in one program.
 - Existing installations are rebuilt or replaced once after this upgrade.
 
 ## 0.4.15 — 2026-12-17

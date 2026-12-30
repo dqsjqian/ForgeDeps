@@ -26,7 +26,8 @@ PATHS = dict(allow_embedded_paths=sys.platform == "win32")
 # Nothing may be fetched from here: a test that needs the source fails loudly.
 NOWHERE = "https://source.invalid/"
 
-BASE = '''cmake_minimum_required(VERSION 3.21)
+# Version 3.14 does not know CMAKE_MSVC_RUNTIME_LIBRARY; nghttp2 still asks for it.
+BASE = '''cmake_minimum_required(VERSION 3.14)
 project(Base C)
 add_library(base STATIC base.c)
 install(TARGETS base ARCHIVE DESTINATION lib)
@@ -65,7 +66,8 @@ class PackageTests(unittest.TestCase):
         cls.sources = {}
         for name, files in {
             "base": {"LICENSE": "Base\n", "base.h": "#pragma once\n#ifdef __cplusplus\nextern \"C\"\n#endif\nint base(void);\n",
-                     "base.c": "int base(void) { return 40; }\n", "CMakeLists.txt": BASE},
+                     "base.c": "#if defined(_MSC_VER) && !defined(_DLL)\n#error static MSVC runtime\n#endif\n"
+                               "int base(void) { return 40; }\n", "CMakeLists.txt": BASE},
             "widget": {"LICENSE": "Widget\n", "widget.hpp": "int widget();\n", "extra.cpp": "int extra() { return 1; }\n",
                        "widget.cpp": "#include <base.h>\nint widget() { return base() + 2; }\n", "CMakeLists.txt": APP},
         }.items():
