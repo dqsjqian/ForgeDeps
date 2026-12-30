@@ -362,9 +362,14 @@ class _Published:
         manifest = self._manifest(prefix)
         package = Package.from_manifest(manifest)
         if package is None:
-            # Accept a source build on the same terms as when it was selected.
-            pinned = prefix not in self.leased and self.catalog.select(contract, target)[0]
-            return verify_artifact(artifact) if pinned and self._shared(manifest, contract, target) else None
+            # Accept a source build on the terms under which this lock, or the
+            # parent holding the lease, selected it. Anything else has to match
+            # the exact inputs, which also names what changed.
+            selected = prefix in self.leased or self.catalog.select(contract, target)[0]
+            if (selected and self._shared(manifest, contract, target)
+                    and not locally_edited(dependency, home=self.home)):
+                return verify_artifact(artifact)
+            return None
         if prefix not in self.leased and not self.catalog.pins(package):
             raise ValueError(f'Artifact inputs changed; rebuild the environment: {prefix}\n'
                              f'  {package.label} is not pinned by this lock')

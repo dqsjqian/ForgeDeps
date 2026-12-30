@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-12-30
+
+- Keep a library selected as "reused from this workspace" for the whole build
+  session. The check below the session's lease compared the exact build inputs
+  instead, so builds stopped with "Artifact inputs changed" or "Missing or
+  unverified shared source". The same applies to nested projects.
+
 ## 0.5.0 — 2026-12-30
 
 - Use published artifact packages. A dependency entry with

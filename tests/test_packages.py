@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from forgedeps import Dependency, ProjectConfig
 from forgedeps import deps_build as deps
@@ -194,8 +195,18 @@ add_test(NAME runs COMMAND consumer)
         self.assertEqual(report["widget"]["detail"], "reused from this workspace")
         receipt = lock.parent / "environment.json"
         write_environment(receipt, reused)
-        self.assertEqual(verify_environment(lock, receipt, config=self.config(), home=self.home("mixed"),
-                                            cmake_options=DEPLOYMENT), reused)
+        kwargs = dict(config=self.config(), home=self.home("mixed"), cmake_options=DEPLOYMENT)
+        self.assertEqual(verify_environment(lock, receipt, **kwargs), reused)
+        # A build session checks that selection again below its lease, as does a
+        # nested project which knows nothing of packages.
+        with leased_environment([receipt]) as child:
+            variables = {key: child[key] for key in ("FORGEDEPS_ENVIRONMENT", "FORGEDEPS_ENVIRONMENTS")}
+            self.assertEqual(verify_environment(lock, receipt, environment=variables, **kwargs), reused)
+            selected = build_environment(self.lock("mixed-nested"), environment=variables, only="base", **kwargs)
+            self.assertEqual(selected.artifacts, reused.artifacts[:1])
+            # Sources edited since then are never accepted that way.
+            with mock.patch("forgedeps.environments.locally_edited", return_value=True), self.assertRaises(ValueError):
+                verify_environment(lock, receipt, environment=variables, **kwargs)
 
     def test_edited_sources_never_match_and_are_never_published(self):
         edited = self.root / "edited"
