@@ -22,6 +22,22 @@ def verify_source(dependency, *, home):
     return source
 
 
+def pristine_content(dependency, *, home) -> str:
+    """Identity of the locked source as it was fetched, or '' without a receipt."""
+    receipt = Path(home) / 'state/sources' / (dependency.name + '.json')
+    if not receipt.is_file():
+        return ''
+    record = json.loads(receipt.read_text(encoding='utf-8'))
+    return record['pristine']['content'] if record.get('requested') == sources.requested(dependency) else ''
+
+
+def locally_edited(dependency, *, home) -> bool:
+    """Whether the shared workspace holds user changes to this locked source."""
+    source = Path(home) / 'sources' / dependency.name
+    pristine = pristine_content(dependency, home=home)
+    return bool(pristine) and source.is_dir() and sources.identity(source)['content'] != pristine
+
+
 def prepare_source(dependency, *, home=None, offline=False, with_identity=False):
     root = prepare_home(home)
     name = dependency.name

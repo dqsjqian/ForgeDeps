@@ -467,6 +467,15 @@ def resolve_github(spec: dict, requested: str, context: Context) -> dict:
         else:
             record["sha256"] = context.download_digest(record["url"])
             record["checksum_source"] = "downloaded-over-https"
+    if spec.get("packages"):
+        # Releases from before a project published packages simply have none.
+        index = next((asset for asset in (release or {}).get("assets", [])
+                      if asset.get("name") == spec["packages"]), None)
+        if index is not None:
+            url = https_url(index["browser_download_url"])
+            digest = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", index.get("digest") or "")
+            record["packages"] = {"url": url, "sha256": digest[1].lower() if digest
+                                  else context.download_digest(url)}
     return record
 
 
@@ -483,6 +492,13 @@ def validate_record(record: dict) -> None:
             raise DependencyError("Locked GitHub dependency must contain a full commit")
     if record["source"].get("artifact") != "git" and not re.fullmatch(r"[0-9a-f]{64}", record.get("sha256", "")):
         raise DependencyError("Locked download must contain SHA256")
+    packages = record.get("packages")
+    if packages is not None:
+        if (not isinstance(packages, dict) or set(packages) != {"url", "sha256"}
+                or not re.fullmatch(r"[0-9a-f]{64}", str(packages["sha256"]))):
+            raise DependencyError("A locked package index needs its url and sha256")
+        if not str(packages["url"]).startswith("file:///"):
+            https_url(packages["url"])
 
 
 def resolve_record(spec: dict, requested: str, context: Context, config=None) -> dict:
@@ -829,6 +845,8 @@ class Dependency:
     header_only: bool = False
     #: Source transport, independent of the builder kind; set by lock resolution.
     source_kind: str = ""
+    #: Optional forgedeps.packages.Portable: the installed result may be published.
+    portable: object = None
 
     @property
     def archive_name(self) -> str:

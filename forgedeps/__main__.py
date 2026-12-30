@@ -66,7 +66,7 @@ def versions(values: list[str], *, allow_empty=False) -> dict[str, str]:
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__)
-    root.add_argument("--version", action="version", version="forgedeps 0.4.15")
+    root.add_argument("--version", action="version", version="forgedeps 0.5.0")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("cmake-dir", help="print the installed CMake module directory")
     commands.add_parser("home", help="print the shared workspace directory")
@@ -92,6 +92,19 @@ def parser() -> argparse.ArgumentParser:
     shared.add_argument("--offline", action="store_true")
     shared.add_argument("--force", action="store_true")
     shared.add_argument("--jobs", type=int)
+    shared.add_argument("--packages", choices=("auto", "off", "require"),
+                        help="use published packages pinned by the lock (default: FORGEDEPS_PACKAGES or auto)")
+    pack = commands.add_parser("pack", help="publish leased artifacts as one relocatable archive")
+    pack.add_argument("--environment", type=Path, required=True)
+    pack.add_argument("--output", type=Path, required=True, help="directory for the archive and its index fragment")
+    pack.add_argument("--name", required=True)
+    pack.add_argument("--package-version", required=True)
+    pack.add_argument("--only", action="append", default=[])
+    pack.add_argument("--allow-embedded-paths", action="store_true",
+                      help="accept build paths inside binaries, as MSVC records them in every object")
+    pack_index = commands.add_parser("pack-index", help="combine index fragments into the index a lock pins")
+    pack_index.add_argument("--output", type=Path, required=True)
+    pack_index.add_argument("fragments", type=Path, nargs="+")
     verify_shared = commands.add_parser("verify-environment", help="read-only verification of shared artifacts")
     verify_shared.add_argument("--environment", type=Path, required=True)
     consume = commands.add_parser("run", help="hold the complete dependency graph lease while running a command")
@@ -174,13 +187,22 @@ def dispatch(args):
             configuration=args.build_config, cmake_options=tuple(args.cmake_option),
             source_overrides=versions(args.source), environment=versions(args.env, allow_empty=True),
             expected_settings=versions(args.expect_cmake, allow_empty=True),
-            jobs=args.jobs, force=args.force)
+            jobs=args.jobs, force=args.force, packages=args.packages, report={})
         if args.check:
             result = verify_environment(args.file, args.output, **kwargs)
         else:
             result = build_environment(args.file, **kwargs)
             write_environment(args.output, result)
-        return {"environment": str(args.output.resolve()), **result.to_dict()}
+        return {"environment": str(args.output.resolve()), "origins": kwargs["report"], **result.to_dict()}
+    if args.command == "pack":
+        from .environments import read_environment
+        from .packages import pack
+        return pack(read_environment(args.environment), args.output, name=args.name,
+                    version=args.package_version, only=selection(args.only) or (),
+                    allow_embedded_paths=args.allow_embedded_paths)
+    if args.command == "pack-index":
+        from .packages import merge_index
+        return merge_index(args.fragments, args.output)
     if args.command == "verify-environment":
         from .environments import read_environment
         from .build_kit.session import assert_parent_covers_environment

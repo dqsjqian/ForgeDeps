@@ -117,6 +117,14 @@ _SOURCE = r'''
 #else
 #define AD_PLATFORM "unknown"
 #endif
+/* UCRT and the legacy msvcrt.dll are different C runtimes under one MinGW GCC. */
+#if defined(_WIN32) && (defined(_UCRT) || defined(_MSC_VER))
+#define AD_CRT "ucrt"
+#elif defined(_WIN32)
+#define AD_CRT "msvcrt"
+#else
+#define AD_CRT ""
+#endif
 #ifdef __cplusplus
 #define AD_LANGUAGE "CXX"
 #define AD_SYMBOL forgedeps_probe_cxx
@@ -125,7 +133,7 @@ _SOURCE = r'''
 #define AD_SYMBOL forgedeps_probe_c
 #endif
 char AD_SYMBOL[] = "FORGEDEPS_PROBE:" AD_LANGUAGE ":"
-    "arch=" AD_ARCH ";platform=" AD_PLATFORM ";"
+    "arch=" AD_ARCH ";platform=" AD_PLATFORM ";crt=" AD_CRT ";"
     "cplusplus=" AD_STRING(__cplusplus) ";"
     "msvc=" AD_STRING(_MSC_VER) ";"
     "msvc_stl=" AD_STRING(_MSVC_STL_UPDATE) ";"

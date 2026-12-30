@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 — 2026-12-30
+
+- Use published artifact packages. A dependency entry with
+  `"packages": "packages.json"` locks the index attached to its release; matching
+  artifacts are downloaded, verified and installed into the ordinary slots without
+  fetching or compiling their sources. Source, recipe, options and target ABI must
+  all match, otherwise the recipe runs as before and the reason is reported.
+  `--packages` / `FORGEDEPS_PACKAGES` selects `auto`, `off` or `require`.
+- Publish them with `forgedeps pack` and `forgedeps pack-index`. Recipes opt in with
+  `Dependency.portable`. Archives are relocatable and byte-for-byte reproducible;
+  packing refuses edited sources and files which contain the workspace path.
+- CMake reports where each library came from during `forgedeps_environment`.
+- Find dependencies in cross builds: iOS and Android recipes and consumers no longer
+  need per-library overrides for prefixes outside the target system root.
+- Name source files after their library in assertions and debug data, instead of the
+  random transaction directory of the build. Give Apple archives stable timestamps.
+- Record the MinGW C runtime (UCRT or msvcrt) in the target identity.
+- Existing installations are rebuilt or replaced once after this upgrade.
+
 ## 0.4.15 — 2026-12-17
 
 - Keep pkg-config paths added for consumers out of subsequent recipe probes

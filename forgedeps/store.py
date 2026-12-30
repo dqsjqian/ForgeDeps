@@ -5,6 +5,7 @@ Consumers using these paths hold ArtifactLease for their entire build session.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 import functools
 import hashlib
@@ -21,6 +22,7 @@ import subprocess
 import stat
 import tempfile
 import time
+from types import SimpleNamespace
 import uuid
 
 from .artifacts import Artifact, BuildContext, BuildRequest, Environment, artifact_present
@@ -220,6 +222,11 @@ def _manifest(prefix):
         return record, artifact
     except (ValueError, TypeError, KeyError, OSError) as error:
         raise ValueError(f"Invalid artifact manifest; preserved: {path}: {error}") from error
+
+
+def read_manifest(prefix: Path) -> dict:
+    """Return a slot's validated receipt. Hold a lease before relying on its files."""
+    return _manifest(Path(prefix))[0]
 
 
 def _verify_slot(artifact: Artifact | Path) -> Artifact:
@@ -502,30 +509,21 @@ def build_package(request: BuildRequest, *, home: Path | None = None, force: boo
             previous = _verify_slot(prefix)
             if previous.fingerprint == identity and not force:
                 return previous
-        transaction = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=root / "state/transactions"))
-        backup = transaction / "previous"
-        replaced = False
-        started = False
-        try:
-            snapshot = transaction / "source"
+        with _slot_transaction(root, name, prefix, previous) as slot:
+            snapshot = slot.path / "source"
             sources.snapshot(source, snapshot, actual_source)
-            build = transaction / "build"
+            build = slot.path / "build"
             build.mkdir()
-            journal = {"prefix": str(prefix), "state": "installing",
-                       "previous": previous.to_dict() if previous is not None else None}
-            _journal(transaction, journal)
-            if previous is not None:
-                prefix.rename(backup)
-                replaced = True
-            prefix.mkdir()
-            started = True
+            slot.begin()
             # Nested builds must consume the same workspace and interpreter, not
             # rediscover an unrelated installation from PATH or the registry.
-            session = {"FORGEDEPS_HOME": str(root), "FORGEDEPS_PYTHON_EXECUTABLE": sys.executable}
+            # Apple's ar otherwise stamps every archive member with the current time.
+            session = {"FORGEDEPS_HOME": str(root), "FORGEDEPS_PYTHON_EXECUTABLE": sys.executable,
+                       "ZERO_AR_DATE": "1"}
             if request.offline:
                 session["FORGEDEPS_OFFLINE"] = "1"
             process_env = merge_environments(os.environ, environment, session)
-            dependencies = transaction / "requires-environment.json"
+            dependencies = slot.path / "requires-environment.json"
             dependencies.write_text(json.dumps({"schema": SCHEMA, **Environment(requires).to_dict()}),
                                     encoding="utf-8")
             process_env["FORGEDEPS_ENVIRONMENT"] = str(dependencies)
@@ -551,36 +549,109 @@ def build_package(request: BuildRequest, *, home: Path | None = None, force: boo
                 raise ValueError("Recipe installed reserved manifest.json")
             if sources.identity(source) != actual_source or _recipe_identity(request) != recipe:
                 raise ValueError("Source or recipe changed during build; retry with the new inputs")
-            # Header installers often preserve upstream mtimes. A stable slot
-            # needs changed files to be newer so incremental consumers recompile.
-            now = time.time_ns()
-            for path in prefix.rglob("*"):
-                if path.is_file() and not path.is_symlink():
-                    os.utime(path, ns=(now, now))
-            current = Artifact(name, label, prefix, identity, uuid.uuid4().hex, requires)
-            record = {"schema": SCHEMA, "artifact": current.to_dict(), "inputs": inputs,
-                      "source_revision": actual_source.get("revision", ""),
-                      "files": _inventory(prefix)}
-            _write_manifest(prefix, record)
-            verify_artifact(current)
-            journal["state"] = "committed"
+            record = {"inputs": inputs, "source_revision": actual_source.get("revision", "")}
+            if request.portable is not None:
+                record["portable"] = _json(request.portable)
+            return slot.commit(Artifact(name, label, prefix, identity, uuid.uuid4().hex, requires), record)
+
+
+@contextmanager
+def _slot_transaction(root, name, prefix, previous):
+    """Replace one slot while its writer lock is held; restore it unless committed."""
+    transaction = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=root / "state/transactions"))
+    backup = transaction / "previous"
+    journal = {"prefix": str(prefix), "state": "installing",
+               "previous": previous.to_dict() if previous is not None else None}
+    replaced = started = False
+
+    def begin():
+        nonlocal replaced, started
+        _journal(transaction, journal)
+        if previous is not None:
+            prefix.rename(backup)
+            replaced = True
+        prefix.mkdir()
+        started = True
+
+    def commit(artifact, record):
+        # Header installers often preserve upstream mtimes. A stable slot
+        # needs changed files to be newer so incremental consumers recompile.
+        now = time.time_ns()
+        for path in prefix.rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                os.utime(path, ns=(now, now))
+        _write_manifest(prefix, {"schema": SCHEMA, "artifact": artifact.to_dict(), **record,
+                                 "files": _inventory(prefix)})
+        verify_artifact(artifact)
+        journal["state"] = "committed"
+        _journal(transaction, journal)
+        return artifact
+
+    try:
+        yield SimpleNamespace(path=transaction, begin=begin, commit=commit)
+    except BaseException:
+        if started and prefix.exists():
+            prefix.rename(transaction / "failed")
+        if replaced:
+            backup.rename(prefix)
+        if started:
+            journal["state"] = "rolled_back"
             _journal(transaction, journal)
-        except BaseException:
-            if started and prefix.exists():
-                prefix.rename(transaction / "failed")
-            if replaced:
-                backup.rename(prefix)
-            if started:
-                journal["state"] = "rolled_back"
-                _journal(transaction, journal)
-            # Failed output is diagnostic data under HOME/state/transactions, never a usable
-            # second slot. It is retained without changing the prior receipt.
-            if not started:
-                fsops.remove_tree(transaction)
-            raise
-        else:
+        # Failed output is diagnostic data under HOME/state/transactions, never a usable
+        # second slot. It is retained without changing the prior receipt.
+        if not started:
             fsops.remove_tree(transaction)
-            return current
+        raise
+    fsops.remove_tree(transaction)
+
+
+def install_package(package, *, label: str, artifacts=(), home: Path | None = None,
+                    offline: bool = False) -> Artifact:
+    """Install one published package into its slot; the caller has matched its contract.
+
+    The content is fixed by the pinned archive, so the receipt records that archive
+    and no local dependency generations: every project that accepts the package
+    shares one slot, whatever subset of its components each of them requests.
+    """
+    root = prepare_home(home)
+    name, label = _name(package.name), _name(label)
+    parent = root / "build" / name
+    _directory(parent)
+    prefix = parent / label
+    if prefix.is_symlink() or prefix != prefix.resolve():
+        raise ValueError(f"Refusing symbolic-link/noncanonical artifact slot: {prefix}")
+    inputs = {"protocol": SCHEMA, "package": package.identity}
+    identity = _fingerprint(inputs)
+
+    def current():
+        if prefix.exists():
+            existing = _verify_slot(prefix)
+            return existing, existing.fingerprint == identity
+        return None, False
+
+    with slot_locks([prefix], shared=True):
+        if not any(record.get("state") in ("installing", "committed")
+                   for _, record in _transactions(root, prefix)):
+            previous, matches = current()
+            if matches:
+                return previous
+    # Fetch before asking for the writer lock; active consumers keep building.
+    archive = package.fetch(root, offline=offline)
+    with slot_locks([prefix], write_prefixes=(prefix,)):
+        _recover(root, prefix)
+        previous, matches = current()
+        if matches:
+            return previous
+        with _slot_transaction(root, name, prefix, previous) as slot:
+            slot.begin()
+            package.extract(archive, prefix)
+            if (prefix / "manifest.json").exists() or (prefix / "manifest.json").is_symlink():
+                raise ValueError("Artifact package contains a reserved manifest.json")
+            for relative in artifacts:
+                if not artifact_present(prefix, relative):
+                    raise ValueError(f"Expected artifact is missing from the package: {relative}")
+            return slot.commit(Artifact(name, label, prefix, identity, uuid.uuid4().hex),
+                               {"inputs": inputs, "package": package.record()})
 
 
 def ensure_environment(requests, *, home: Path | None = None, force: bool = False) -> Environment:

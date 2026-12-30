@@ -2,7 +2,7 @@
 
 <p align="center"><strong>Build dependencies in a shared workspace. Reuse a verified installation when all build inputs match.</strong><br>当源码、配方、工具链和选项一致时，多个工程可以共用同一份已验证的依赖产物。</p>
 
-[Install](#guide-install)　·　[Project policy](#guide-project-policy)　·　[Reuse rules](#guide-reuse-rules)　·　[Verify](#guide-verify)
+[Install](#guide-install)　·　[Project policy](#guide-project-policy)　·　[Packages](#guide-packages)　·　[Reuse rules](#guide-reuse-rules)　·　[Verify](#guide-verify)
 
 The core contains generic source adapters, a CMake runner, a recipe protocol,
 artifact verification and process locks. It contains **no third-party sources
@@ -160,6 +160,16 @@ with selected.lease():
     pass
 ```
 
+<a id="guide-packages"></a>
+
+## Use published packages
+
+A library's release can carry artifacts built for each target. Add
+`"packages": "packages.json"` to its dependency entry and resolve again. Matching
+artifacts are then downloaded and verified instead of compiled; a different compiler,
+option or version still builds the locked source, and CMake says why.
+See [published packages](docs/PACKAGES.md) for matching rules, policies and publishing.
+
 <a id="guide-reuse-rules"></a>
 
 ## Reuse and replacement rules
@@ -198,9 +208,9 @@ contents are still hashed and snapshots are built outside the user's tree.
 
 Two projects requiring different versions or options in the same readable slot
 cannot use that slot simultaneously. Each gets its exact requested build after
-current readers finish. There is no version-constraint solver or remote binary
-registry. Installations are tied to their canonical location; this is not a
-promise of arbitrary binary relocation or a completely hermetic SDK.
+current readers finish. There is no version-constraint solver, and packages come
+only from indices pinned in a lock, not from a registry. A local installation is
+tied to its canonical location; only a published package is relocatable.
 
 A distributed application must package its needed runtime libraries and notices.
 A running installed application must not depend on a mutable shared build slot

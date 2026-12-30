@@ -161,6 +161,8 @@ class BuildRequest:
     expected_source_content: str | None = None
     # Execution policy, not part of the artifact identity.
     offline: bool = False
+    # What a publisher or another project may assume about the result; see packages.py.
+    portable: Mapping | None = None
 
 
 @dataclass(frozen=True)

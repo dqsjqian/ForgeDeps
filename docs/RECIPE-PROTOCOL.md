@@ -77,6 +77,9 @@ After preparation, equivalent nested requests reuse the exact same generation.
 Genuine source, recipe or ABI changes still require preparation outside the
 parent lease; a nested configure cannot safely replace a library already in use.
 
+Set `portable` when the installed result may be published and used elsewhere; see
+[published packages](PACKAGES.md). It describes the result and never affects a build.
+
 ## Lifetimes
 
 `build_package` returns an immutable reference to one generation. A later
