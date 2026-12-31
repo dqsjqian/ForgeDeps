@@ -1,21 +1,16 @@
-<h1 align="center"><img src="images/readme-hero.svg" width="100%" alt="ForgeDeps · Build once. Reuse verified artifacts."></h1>
+<h1 align="center"><img src="images/readme-hero.zh.svg" width="100%" alt="ForgeDeps · 构建一次，复用已验证的产物。"></h1>
 
-<p align="center"><strong>Build dependencies in a shared workspace. Reuse a verified installation when all build inputs match.</strong><br>当源码、配方、工具链和选项一致时，多个工程可以共用同一份已验证的依赖产物。</p>
+<p align="center"><strong>在共享工作区里构建依赖：源码、配方、工具链和选项都一致时，多个工程共用同一份已验证的依赖产物。</strong></p>
 
-[Install](#guide-install)　·　[Project policy](#guide-project-policy)　·　[Packages](#guide-packages)　·　[Reuse rules](#guide-reuse-rules)　·　[Verify](#guide-verify)
+[English](README.en.md)　·　[安装](#guide-install)　·　[项目策略](#guide-project-policy)　·　[产物包](#guide-packages)　·　[复用规则](#guide-reuse-rules)　·　[验证](#guide-verify)
 
-The core contains generic source adapters, a CMake runner, a recipe protocol,
-artifact verification and process locks. It contains **no third-party sources
-or library-specific build recipes**. A project can supply its own recipes or
-opt into a separate package such as [ForgeRecipes](https://github.com/dqsjqian/ForgeRecipes).
-There is no dependency from the core package to that catalog.
+核心包含通用的源码适配器、CMake 运行器、配方协议、产物校验与进程锁，**不包含任何第三方源码或特定库的构建配方**。项目可以提供自己的配方，也可以接入独立的配方包，例如 [ForgeRecipes](https://github.com/dqsjqian/ForgeRecipes)。核心包不依赖这个配方库。
 
 <a id="guide-install"></a>
 
-## Install and choose a workspace
+## 安装并选择工作区
 
-Start with Python 3.14+, CMake 3.21+ and a C/C++ compiler. From this checkout,
-install the working tree into a virtual environment and run the C++ example:
+需要 Python 3.14+、CMake 3.21+ 和 C/C++ 编译器。在当前检出目录中，把工作树安装进虚拟环境并运行 C++ 示例：
 
 ```sh
 python3.14 -m venv .venv
@@ -29,52 +24,32 @@ cmake --build build/hello-json --config Release
 ctest --test-dir build/hello-json -C Release --output-on-failure
 ```
 
-The first configure downloads the locked JSON archive into the example's
-build directory. Reconfigure with `-DEXAMPLE_OFFLINE=ON` to reuse it. For a
-shared installation, run `python -m forgedeps init <workspace>` once without
-`FORGEDEPS_HOME`. Check the selected workspace with `python -m forgedeps home`.
+首次配置会把锁定的 JSON 归档下载到示例的构建目录。加 `-DEXAMPLE_OFFLINE=ON` 重新配置可复用已下载的文件。要使用共享安装，不带 `FORGEDEPS_HOME` 运行一次 `python -m forgedeps init <workspace>`。用 `python -m forgedeps home` 查看当前选中的工作区。
 
-### Bootstrapping a project from a fresh clone
+### 在新克隆的项目里自动引导
 
-`forgedeps/bootstrap.py` uses only the standard library, so a project can vendor
-it next to its build script and call `ensure("requirements-build.txt")` before
-importing ForgeDeps. On the first run it:
+`forgedeps/bootstrap.py` 只依赖标准库，项目可以把它放在构建脚本旁边，在导入 ForgeDeps 之前调用 `ensure("requirements-build.txt")`。首次运行会：
 
-1. resolves the workspace (`FORGEDEPS_HOME`, then the registered workspace,
-   then `~/.forgedeps`, which it registers);
-2. creates `<workspace>/tools/python<X.Y>-<hash of the pins>/`, a virtual
-   environment shared by every project with the same pins, and installs the
-   pinned packages there without touching the user's interpreter;
-3. installs CMake and Ninja into that environment only when they are not on
-   `PATH`;
-4. re-runs the original command with that environment.
+1. 解析工作区（`FORGEDEPS_HOME`，其次已注册的工作区，再次 `~/.forgedeps`，并注册它）；
+2. 创建 `<workspace>/tools/python<X.Y>-<锁定版本的哈希>/`，这是所有使用相同锁定的项目共享的虚拟环境，把锁定的包装进去，不触碰用户的解释器；
+3. 仅当 CMake 和 Ninja 不在 `PATH` 中时，把它们装进该环境；
+4. 用该环境重新执行原命令。
 
-A missing compiler is reported with the platform's install command instead of
-being installed. `FORGEDEPS_BOOTSTRAP=0` turns the whole step off. With the
-bootstrap from this checkout, `--offline` rejects missing tools or pins instead
-of running pip. Update any vendored bootstrap file to get this behavior.
+缺少编译器时会报错并给出对应平台的安装命令，而不是自动安装。`FORGEDEPS_BOOTSTRAP=0` 可关闭整个步骤。使用当前检出的引导脚本时，`--offline` 在缺少工具或锁定不符时直接拒绝，不运行 pip。升级随项目附带的 bootstrap 文件才能获得这些行为。
 
-For a fully prepared build, `FORGEDEPS_OFFLINE=1` also applies to nested
-ForgeDeps CLI calls. Shared recipes inherit the selected workspace and the
-running Python interpreter; there is no need to export `PYTHONPATH` for an
-installed wheel. This policy covers ForgeDeps, not arbitrary network access
-by third-party build scripts.
+完全准备好的构建中，`FORGEDEPS_OFFLINE=1` 也会作用于嵌套的 ForgeDeps CLI 调用。共享配方会继承选中的工作区和正在运行的 Python 解释器；安装好的 wheel 无需导出 `PYTHONPATH`。该策略只覆盖 ForgeDeps，不限制第三方构建脚本自身的网络访问。
 
-When running from a ForgeDeps source checkout, its repository root is the default
-workspace. An installed wheel has no repository root: use `init` once or set
-`FORGEDEPS_HOME`. Resolution order is an explicit API/CLI path, `FORGEDEPS_HOME`,
-the registered workspace, then a verified tool source checkout. The consumer's
-working directory and Python's site-packages are never implicit workspaces.
+从 ForgeDeps 源码检出运行时，仓库根目录就是默认工作区。安装好的 wheel 没有仓库根目录：先运行一次 `init`，或设置 `FORGEDEPS_HOME`。解析顺序依次为显式的 API/CLI 路径、`FORGEDEPS_HOME`、已注册的工作区、已验证的工具源码检出。消费方的当前目录和 Python 的 site-packages 永远不会成为隐式工作区。
 
 ```text
 ForgeDeps/
-├── forgedeps/                      # generic implementation
+├── forgedeps/                      # 通用实现
 ├── tests/
 ├── examples/
 ├── docs/
-├── downloads/<library>/            # verified downloads and Git mirrors
-├── sources/<library>/              # current editable source workspace
-├── build/<library>/<target>/       # one current installed artifact
+├── downloads/<library>/            # 已验证的下载与 Git 镜像
+├── sources/<library>/              # 当前可编辑的源码工作区
+├── build/<library>/<target>/       # 每个库、每个目标的一份当前安装产物
 │   ├── include/
 │   ├── lib/
 │   ├── bin/
@@ -85,20 +60,16 @@ ForgeDeps/
 │   ├── sources/
 │   ├── locks/
 │   └── transactions/
-└── tmp/                            # disposable toolchain probes
+└── tmp/                            # 可丢弃的工具链探测目录
 ```
 
-Examples of target labels are `macos-arm64-appleclang-release` and
-`windows-x64-msvc-release`. The manifest records precise compiler versions and
-ABI details; directory names do not contain build fingerprints. Each library
-and target label has **one current installation**, not a growing version tree.
-A verified header-only recipe can use the `headers` slot.
+目标标签的示例有 `macos-arm64-appleclang-release` 和 `windows-x64-msvc-release`。清单记录精确的编译器版本和 ABI 细节；目录名不含构建指纹。每个库和每个目标标签只有**一份当前安装**，不是不断增长的版本树。经过校验的 header-only 配方可以使用 `headers` 槽位。
 
 <a id="guide-project-policy"></a>
 
-## Inject a project policy
+## 注入项目策略
 
-A configuration module exports `CONFIG` or `make_config()`:
+配置模块导出 `CONFIG` 或 `make_config()`：
 
 ```python
 from forgedeps import Dependency, ProjectConfig
@@ -110,10 +81,7 @@ CONFIG = ProjectConfig(name="my-project", recipes=(
 ))
 ```
 
-The project's schema-2 `dependencies.json` supplies the resolved version,
-immutable Git revision and archive SHA256 for `example`. The project name and
-configuration-module location are not artifact identity inputs. Identical
-recipes in two projects can therefore reuse one installation.
+项目的 schema-2 `dependencies.json` 提供 `example` 解析后的版本、不可变的 Git revision 和归档 SHA256。项目名和配置模块路径不参与产物标识，因此两个项目里的相同配方可以复用同一份安装。
 
 ```sh
 forgedeps resolve --file dependencies.json --project-config recipes.py
@@ -122,33 +90,20 @@ forgedeps environment --file dependencies.json --project-config recipes.py \
 forgedeps run --environment build/dependencies.json -- python scripts/build.py
 ```
 
-`run` passes the child a temporary snapshot of the leased dependency graph.
-Changing the original receipt cannot extend a running build's dependency set.
-A nested `run` can select a subset, never an unrelated installation.
+`run` 会交给子进程一份租用依赖图的临时快照。修改原始回执无法扩大正在运行的构建的依赖集合。嵌套的 `run` 只能选择子集，不能选择无关的安装。
 
-`environment` returns a list of prefixes and generation references. Consumers
-use those prefixes with `find_package`, `find_library` or their build system's
-normal imported-library support. They do not recompile the dependency or need
-to copy its installed files into a second project-local dependency build.
+`environment` 返回前缀列表和 generation 引用。消费方用这些前缀配合 `find_package`、`find_library` 或构建系统自己的导入库支持即可，不必重新编译依赖，也不必把依赖的安装文件复制到项目内再做一次构建。
 
-Pass the same compiler, toolchain and `--cmake-option=-DNAME=VALUE` arguments
-when checking a current environment:
+检查当前环境时传入同样的编译器、工具链和 `--cmake-option=-DNAME=VALUE` 参数：
 
 ```sh
 forgedeps environment --check --file dependencies.json --project-config recipes.py \
   --output build/dependencies.json --build-config Release
 ```
 
-This checks the lock, current source contents, recipe implementation, actual
-toolchain and artifact files. It never fetches or replaces dependencies.
-`verify-environment --environment FILE` checks the recorded artifact graph;
-it does not reevaluate a project's current source selection.
+它会检查锁文件、当前源码内容、配方实现、实际工具链和产物文件，不会获取或替换依赖。`verify-environment --environment FILE` 检查记录在案的产物图，不重新评估项目当前的源码选择。
 
-The installed CMake module (`forgedeps cmake-dir`) exposes
-`forgedeps_environment` and `forgedeps_use_environment`. The latter prepends
-verified prefixes to `CMAKE_PREFIX_PATH` and tracks every manifest as a
-configure dependency. Build drivers must hold an environment lease across
-configure, build, tests and packaging. In Python:
+已安装的 CMake 模块（`forgedeps cmake-dir`）提供 `forgedeps_environment` 和 `forgedeps_use_environment`。后者把已验证的前缀加到 `CMAKE_PREFIX_PATH` 前面，并把每个清单记为配置依赖。构建驱动必须在配置、构建、测试和打包全程持有环境租约。在 Python 中：
 
 ```python
 from pathlib import Path
@@ -162,88 +117,42 @@ with selected.lease():
 
 <a id="guide-packages"></a>
 
-## Use published packages
+## 使用已发布的产物包
 
-A library's release can carry artifacts built for each target. Add
-`"packages": "packages.json"` to its dependency entry and resolve again. Matching
-artifacts are then downloaded and verified instead of compiled; a different compiler,
-option or version still builds the locked source, and CMake says why.
-See [published packages](docs/PACKAGES.md) for matching rules, policies and publishing.
+库的 Release 可以为各个目标附带预编译产物。在依赖条目中加入 `"packages": "packages.json"` 后重新解析：匹配的产物会被下载并校验，不再编译；编译器、选项或版本不同时仍会编译锁定的源码，CMake 会说明原因。匹配规则、策略与发布方法见[已发布的产物包](docs/PACKAGES.md)。
 
 <a id="guide-reuse-rules"></a>
 
-## Reuse and replacement rules
+## 复用与替换规则
 
-The tool probes the real CMake compiler and compiles target objects without
-executing them. It records compiler binary/version, target architecture and
-platform, SDK/toolchain inputs, effective flags and runtime ABI. Device and
-simulator builds are distinct. Recipe code, declared helper/patch/template
-files, actual source contents and transitive artifact identities also enter
-the receipt. Changing a compiler or option cannot silently reuse an old binary.
+工具会探测真实的 CMake 编译器，并编译目标文件但不执行它们。回执会记录编译器路径/版本、目标架构与平台、SDK/工具链输入、生效的编译参数和运行库 ABI。真机与模拟器构建视为不同目标。配方代码、声明的辅助/补丁/模板文件、实际的源码内容以及传递依赖的产物标识也会进入回执。更换编译器或选项不会悄悄复用旧二进制。
 
-Readers share a process-owned lease. A writer locks the dependency graph before
-replacing a slot, so it waits for active consumers. Installation uses the final
-canonical prefix because package metadata can embed it. A failed build restores
-the previous verified installation; a journal allows recovery after an abruptly
-terminated writer. Changed installed files receive fresh timestamps so ordinary
-incremental builds also rebuild after an upstream header with an old mtime changes.
+读取方共享进程持有的租约。写入方在替换槽位前先锁定依赖图，因此会等待活跃的消费方。安装使用最终的规范前缀，因为包元数据可能会内嵌该路径。构建失败会恢复上一份已验证的安装；日志记录支持在写入方被突然终止后恢复。已变更的安装文件会获得新的时间戳，因此即使上游头文件改了内容但保留了旧 mtime，普通的增量构建也会重新编译。
 
-Matching installations are verified and reused under shared locks. A nested
-recipe process with an inherited environment receipt may only consume the
-declared generations; changed inputs, missing dependencies and `--force` fail
-immediately. Prepare those dependencies before entering the parent build session.
-A first nested CMake configure can generate its own receipt from that selection.
+匹配的安装会在共享锁下校验并复用。继承环境回执的嵌套配方进程只能使用声明的 generation；输入变化、缺少依赖和 `--force` 都会立即失败。请在进入父构建会话之前准备好这些依赖。嵌套的首次 CMake 配置可以根据该选择生成自己的回执。
 
-After a terminated build, stop the entire old process tree and rerun the original
-top-level build. The next writer recovers an `installing` journal under the slot's
-exclusive lock, restoring any verified previous installation and preserving failed
-output for diagnosis. Keep the transaction directory, its `previous` backup and
-lock files intact; deleting them can discard recovery data or split active locks.
+构建被终止后，先停止整个旧进程树，再重新运行原来的顶层构建。下一个写入方会在槽位的独占锁下恢复处于 `installing` 状态的日志，还原上一份已验证的安装，并保留失败输出供排查。不要删除事务目录、其中的 `previous` 备份和锁文件，否则可能丢失恢复数据或拆散活跃的锁。
 
-A source selection change replaces only an unchanged managed source workspace.
-Local edits and unknown directories are preserved. An incompatible lock change
-fails explicitly instead of relabelling the old source as the new version.
-Use `--source NAME=PATH` to intentionally inject an editable checkout; its
-contents are still hashed and snapshots are built outside the user's tree.
+源码选择变化只会替换未被改动过的托管源码工作区，本地修改和未知目录会被保留。不兼容的锁变更会明确报错，而不会把旧源码重新标记成新版本。需要注入可编辑的检出目录时使用 `--source NAME=PATH`；其内容仍会被哈希，快照在用户目录之外构建。
 
-Two projects requiring different versions or options in the same readable slot
-cannot use that slot simultaneously. Each gets its exact requested build after
-current readers finish. There is no version-constraint solver, and packages come
-only from indices pinned in a lock, not from a registry. A local installation is
-tied to its canonical location; only a published package is relocatable.
+两个项目如果在同一个可读槽位中要求不同版本或选项，就不能同时使用该槽位；各自的读取方结束后，它们会得到各自请求的精确构建。这里没有版本约束求解器，产物包也只来自锁文件中固定的索引，而不是注册表。本地安装与其规范路径绑定，只有已发布的产物包可以重定位。
 
-A distributed application must package its needed runtime libraries and notices.
-A running installed application must not depend on a mutable shared build slot
-remaining at yesterday's generation after its build lease ends.
+分发的应用必须打包它需要的运行库与声明。已安装应用运行时不应依赖某个可变的共享构建槽在构建租约结束后仍保留昨天的 generation。
 
-## Custom builders and compatibility
+## 自定义构建器与兼容性
 
-`BuildRequest` / `BuildContext` provide the lower-level injection protocol for
-non-CMake builders. See [the recipe protocol](docs/RECIPE-PROTOCOL.md).
-Library-specific providers, Configure mappings, source patches and compatibility
-aliases belong to external recipe packages. The core's default resolver supports
-GitHub; other providers are injected through `ProjectConfig.providers`.
+`BuildRequest` / `BuildContext` 为非 CMake 构建器提供底层注入协议，见[配方协议](docs/RECIPE-PROTOCOL.md)。特定库的 provider、Configure 映射、源码补丁和兼容别名属于外部配方包。核心的默认解析器支持 GitHub；其他 provider 通过 `ProjectConfig.providers` 注入。
 
-The older `install` / `verify` APIs and CLI commands remain available for an
-explicit project-local combined prefix. They do not provide cross-project binary
-reuse. Custom kinds now require `ProjectConfig.builders`; the previous built-in
-OpenSSL builder and SQLite/QuickJS providers moved to ForgeRecipes. Migrate to
-`environment` for the shared store. Source-only `fetch-archive`, `fetch-file`
-and `fetch-git` remain available as generic primitives.
+旧的 `install` / `verify` API 和 CLI 命令仍然保留，用于显式地在项目内创建合并前缀，但它们不提供跨项目的二进制复用。自定义 kind 现在必须配置 `ProjectConfig.builders`；原先内置的 OpenSSL 构建器和 SQLite/QuickJS provider 已移到 ForgeRecipes。共享存储请迁移到 `environment`。仅获取源码的 `fetch-archive`、`fetch-file` 和 `fetch-git` 仍作为通用原语保留。
 
-Versions only change through explicit resolution/update. Explicit downstream
-and prerelease tags are supported; automatic `latest` chooses stable upstream
-releases. See [dependency maintenance](docs/DEPENDENCY-MAINTENANCE.md) for the
-focused-fork policy and release verification.
+版本只通过显式的解析/更新来改变。支持显式的下游标签与预发布标签；自动的 `latest` 选择上游稳定的正式发布。聚焦 fork 的策略与发布校验见[依赖维护](docs/DEPENDENCY-MAINTENANCE.md)。
 
 <a id="guide-verify"></a>
 
-## Verification
+## 验证
 
 ```sh
 python -m unittest discover -s tests -t tests -p 'test_*.py'
 ```
 
-CI runs on Linux, macOS and Windows with Python 3.14. Tests compile and
-run independent consumers, exercise source/options changes and preserved mtimes,
-and use separate processes for concurrent builds, readers and killed writers.
+CI 在 Linux、macOS 和 Windows 上使用 Python 3.14 运行。测试会编译并运行独立的消费工程，覆盖源码/选项变更和保留的 mtime，并用独立进程验证并发构建、读取与被终止的写入方。
